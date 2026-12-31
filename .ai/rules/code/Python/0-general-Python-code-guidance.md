@@ -801,6 +801,57 @@ type Row = list[Any]
 - **Code Review**: Reviewers can quickly verify import organization compliance
 - **Self-Documentation**: Code explains its own organization
 
+### Principle: Sensible Use of Lazy Imports (MANDATORY)
+- **MANDATORY**: Import plainly by default. Use a `lazy` import (PEP 810, Python 3.15+) **only where it solves a real problem**, and **never at the expense of readability**.
+- **Real problems it solves**:
+  - **Slow start-up**: a command line must start without a heavy dependency that most of its commands do not need. Put the `lazy` import **at the entry point** (the command-line module, the package's `__init__.py`), so that the modules behind it keep plain imports. Measure the gain first.
+  - **Circular imports** that a better module structure cannot remove, between modules that use each other's names only after both have loaded.
+  - **Optional dependencies** that may not be installed.
+- **Not a reason**: a module that is already loaded by then, or that loads in no time.
+- **Imports that only annotations need**: import plainly where that works. Where it would be circular or slow, use either an `if TYPE_CHECKING:` block or a `lazy` import (the convention PEP 810 introduces). Prefer `lazy` where something evaluates the annotation at runtime (e.g. `inspect.signature` on Python 3.14+, `typing.get_type_hints`), because a name under `if TYPE_CHECKING:` cannot be resolved there.
+- **Fields of dataclasses, `NamedTuple`s, `TypedDict`s and `Protocol`s**: creating the class evaluates its fields' annotations, which loads a lazily imported type immediately. Import such a type plainly, or under `if TYPE_CHECKING:` where a plain import would be circular, and write the field plainly.
+- **No workarounds to keep an import lazy**: no type alias, no quoted type name, no wrapper. If laziness needs one, move the laziness to the entry point, or drop it.
+- **Placement**: put `lazy` imports at the end of their import group, under a short comment that names the problem they solve.
+- **Rationale**: a lazy import moves a module's cost, and its import errors, to a later and less obvious place. That is worth it for a real problem, and clutter otherwise.
+
+**Example of good practice** (the entry point is lazy, the module behind it is plain):
+```python
+# mypackage/__init__.py: the command line imports it at every start
+
+# Lazy: a project loads the database stack, which the command line starts without.
+lazy from .project import Project
+```
+
+```python
+# mypackage/project.py
+from dataclasses import dataclass
+
+from .database import Session
+
+
+@dataclass
+class Project:
+    session: Session
+```
+
+**Example of bad practice** (DO NOT USE):
+```python
+# mypackage/project.py
+from dataclasses import dataclass
+
+lazy from .database import Session
+
+
+# WRONG: an alias that exists only to keep the dataclass from loading the lazy import
+type _Session = Session
+
+
+@dataclass
+class Project:
+    session: _Session
+    replicas: "list[Session]"  # WRONG: quoted for the same reason
+```
+
 ## Progress Tracking
 
 ### Principle: Use tqdm for Progress Tracking
