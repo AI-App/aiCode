@@ -376,50 +376,48 @@ _connection_pool = initialize_pool()      # Side effects on import
 
 ## Type Hints and Annotations
 
-### Principle: Use `from __future__ import annotations` for Forward References
-- **MANDATORY**: When using forward references (type hints that reference types defined later or in other modules), use `from __future__ import annotations` at the top of the file to avoid quoting type names
-- **Pattern**: Place `from __future__ import annotations` as the first import (before any other imports)
-- **Rationale**: Makes type hints cleaner and more readable by avoiding quoted strings for forward references
-- **Important**: With `from __future__ import annotations`, type annotations are evaluated lazily (as strings), so forward references do NOT cause undefined name errors at runtime. Type aliases and classes can be referenced in type annotations before they are defined in the file.
-- **Note on Linters**: Some linters (e.g., pylint, pyright) may still show "undefined name" warnings for forward references, but these are false positives. The code is correct and will run without errors. The linter warnings can be safely ignored when `from __future__ import annotations` is present.
-- **Benefits**: Cleaner code, no need to quote type names, better IDE support, forward references work without errors
-- **Example of good practice**:
+### Principle: Use `from __future__ import annotations` Only for Python 3.13 or Older (MANDATORY)
+- **MANDATORY**: Write forward references (type hints that name a type defined later in the file, or imported only under `if TYPE_CHECKING:`) without quotes. Whether that takes `from __future__ import annotations` depends on the **oldest** Python version the code must run on (the project's `requires-python`):
+  - **Python 3.14 or later**: do **not** use the import, and remove it where it is left over. Annotations are evaluated only when something asks for them (PEP 649, PEP 749), so forward references work as they are.
+  - **Python 3.13 or older**: use the import in every file that has forward references, as the first import of the file. Without it, an unquoted forward reference raises `NameError` as soon as the module is imported.
+- **Rationale**: Unquoted type names are cleaner and easier to read. On Python 3.14 or later the import adds nothing to that, and it has a cost: it still turns every annotation into a string, so code that reads annotations at runtime (e.g. `dataclasses.fields`, `inspect.signature`) gets strings instead of types. Python also plans to deprecate the import and later remove it.
+- **Note on Linters**: Set their target version (e.g. ruff's `target-version`, pyright's `pythonVersion`) to that same oldest version. Set to 3.13 or older, they report forward references without the import as undefined names. If a linter still reports one in code that follows this rule, it is a false positive and can be safely ignored.
+- **Example of good practice on Python 3.14 or later**:
   ```python
-  from __future__ import annotations
-
   from dataclasses import dataclass
   from typing import Optional, TYPE_CHECKING
 
   if TYPE_CHECKING:
-      from .schema import AssetType, PointRole
+      from .schema import AssetType
 
   @dataclass
   class Asset:
       name: str
-      type: Optional[AssetType] = None  # CORRECT: No quotes needed, even if AssetType defined later
+      type: Optional[AssetType] = None  # CORRECT: Imported for type checking only
+      location: Optional[Location] = None  # CORRECT: Defined later in the file
+
+  @dataclass
+  class Location:
+      name: str
   ```
-- **Example of forward references working**:
+- **Example of good practice on Python 3.13 or older** (the same file, with the import added):
   ```python
-  from __future__ import annotations
+  from __future__ import annotations  # CORRECT: The first import; the rest of the file is as above
 
-  # Type alias used before it's defined - OK with __future__ import
-  class SerializedPointRoleAspect(TypedDict):
-      point_role_uri: PointRoleURI  # Forward reference - no error
-      aspect_uri: AspectURI  # Forward reference - no error
-
-  # Type aliases defined later in the file
-  PointRoleURI: type = str
-  AspectURI: type = str  # Can be defined after use - no undefined error
+  from dataclasses import dataclass
+  from typing import Optional, TYPE_CHECKING
   ```
 - **Example of bad practice** (DO NOT USE):
   ```python
+  from __future__ import annotations  # WRONG on Python 3.14 or later: Delete it
+
   from dataclasses import dataclass
   from typing import Optional
 
   @dataclass
   class Asset:
       name: str
-      type: Optional["AssetType"] = None  # WRONG: Quotes required without __future__ import
+      type: Optional["AssetType"] = None  # WRONG on every version: Quoted
   ```
 
 ### Principle: Use Lowercase Built-in Generics for Type Hints
@@ -679,7 +677,7 @@ def _get_point_role_and_aspect_type_caches(
 ### Principle: Standard Import Ordering (MANDATORY)
 - **MANDATORY**: Imports must follow a consistent ordering pattern for readability and maintainability.
 - **Standard Order**:
-  1. **Future imports** (if needed): `from __future__ import annotations`
+  1. **Future imports** (only for Python 3.13 or older): `from __future__ import annotations`
   2. **Standard library imports**: `import argparse`, `import json`, `from pathlib import Path`
   3. **Third-party imports**: `import pandas as pd`, `from tqdm import tqdm`
   4. **Internal/local imports**: absolute imports from the current project/package (e.g. `from autonomous_building import ...`, `from agent_neo.graph import ...`)
@@ -693,7 +691,7 @@ def _get_point_role_and_aspect_type_caches(
 """Example script with proper import ordering"""
 
 
-# 1. Future imports (if needed)
+# 1. Future imports (only for Python 3.13 or older)
 from __future__ import annotations
 
 # 2. Standard library imports (alphabetical)
@@ -753,8 +751,6 @@ import argparse
 
 **Example with Group Comments:**
 ```python
-from __future__ import annotations
-
 # Standard library imports (alphabetical)
 from dataclasses import asdict, dataclass
 import inspect
@@ -786,7 +782,6 @@ __all__ = [
 
 **Example of bad practice** (DO NOT USE):
 ```python
-from __future__ import annotations
 from typing import Any
 from django.db import models
 from agent_neo.graph.queries import GraphDbQueryAndReturnHeaderList
